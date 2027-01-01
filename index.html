@@ -68,35 +68,125 @@ function toast(s){$('toast').textContent=s;clearTimeout(timer);timer=setTimeout(
 function pop(title,s){$('modal').innerHTML=`<div class="between"><h2>${title}</h2><button class="plain" aria-label="Закрыть" onclick="closePop()">${I('x')}</button></div><div class="stack">${s}</div>`;$('modal').showModal()}
 function closePop(){$('modal').close()}
 function resetDemo(){pop('Начать заново?','Все изменения в макете будут сброшены.'+btn('Сбросить','location.reload()','green'))}
-function show(s,extra='',back=true){if(back)s='<span class="'+(/Всегда пожалуйста!|Ответ принят!|class="status ok"/.test(s)?'happy':'reader')+'" aria-hidden="true"></span>'+s;$('chat').innerHTML='<div class="day">14 января · четверг</div><div class="bubble">'+s+'</div>'+extra+(back?'<div class="stack">'+btn('В меню','home()')+'</div>':'');$('chat').scrollTop=0}
-let tapCount=0
-function chatOwl(){
- const f=document.querySelector('.friend');if(!f)return
- tapCount=(tapCount+1)%3
- f.className='friend '+['','joy','book'][tapCount]
- f.closest('.bubble').querySelector('strong').textContent=['Я на связи!','Ух ты, привет!','Сверим планы?'][tapCount]
- f.closest('.bubble').querySelector('p').textContent=['Можно спросить «Что сдать?» или «Когда ярмарка?».','Я помогу! Выберите «Новую заявку», а я подскажу, кому её отправить.','Откройте «Поручения». Я собрал там задания и сроки для '+c+' класса.'][tapCount]
+const threads=new Map()
+let pendingLine='',tapCount=0,quickIssue=null
+function timeMark(out=false){
+ const now=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})
+ return '<time>'+now+(out?' ✓✓':'')+'</time>'
 }
-function home(){tapCount=0;
-$('head').innerHTML=`<div class="row"><div class="avatar">${face}</div><div><strong>Совёнок-помощник</strong><small>MAX · Деморежим</small></div></div>${sel(cls.map(x=>x+' класс'),cls.indexOf(c),'c=cls[this.value];home()','Выбрать класс')}`
-let m=mine().filter(t=>status(t,c)!=1),first=m.sort((a,b)=>a.date.localeCompare(b.date))[0]
-show('<button class="friend" aria-label="Поздороваться с Совёнком" title="Нажмите на Совёнка" onclick="chatOwl()"></button><strong>Здравствуйте!</strong><p>'+(first?'Открытых поручений — <b>'+m.length+'</b>. '+(first.type===0&&first.name==='Фотопроект «Поймай момент!»'?'Жду ваши фото до ':'Ближайший срок — ')+date([...m].sort((a,b)=>a.date.localeCompare(b.date))[0])+'.':'Все поручения выполнены!')+'</p>',(rem[c]?'<div class="notice">'+E(rem[c])+'</div>':'')+'<div class="grid">'+[['Мой кабинет','screenOpen(1)','layout-grid'],['База знаний','screenOpen(2)','book-open'],['Новая заявка','composeTicket()','wrench'],['Мои заявки','myTickets()','inbox'],['Написать','composeTicket(0,true)','mail'],['Поручения','jobs()','clipboard-list'],['Отправить фото','photos()','camera'],['Календарь','calendar()','calendar-days'],['Объявления','board()','megaphone'],['Памятки','guides()','book-open'],['Справочник','contacts()','contact-round'],['Родителям','template()','message-square-text']].map(([l,f,i],j)=>btn(l,f,j?'':'green',i)).join('')+'</div>',false)}
-function jobs(arr=mine()){show('<strong>Поручения · '+c+'</strong>','<div class="stack">'+(arr.map(t=>btn(E(t.name)+'<small>'+date(t)+'</small>'+badge(status(t,c)),'reply('+tasks.indexOf(t)+')','item')).join('')||'Поручений пока нет')+'</div>')}
+function sayLine(v){return '<div class="outgoing">'+E(v)+timeMark(true)+'</div>'}
+function show(s,extra='',back=true,mood='read',interactive=false){
+ const host=$('chat')
+ let log=threads.get(c)||[]
+ const line=pendingLine?sayLine(pendingLine):''
+ pendingLine=''
+ const sticker='<div role="img" aria-label="'+({wave:'Совёнок приветствует',read:'Совёнок читает',think:'Совёнок задумался',alert:'Совёнок напоминает',yay:'Совёнок радуется'}[mood])+'" class="pose '+mood+'"></div>'
+ const bubble='<div class="bubble">'+s+timeMark()+'</div>'
+ const live=interactive?'<button type="button" class="pose wave" onclick="chatOwl()" aria-label="Поздороваться с Совёнком" title="Нажмите на Совёнка"></button>':sticker
+ let previous=document.createElement('div')
+ previous.innerHTML=bubble
+ previous.querySelectorAll('button,input,textarea,select,form').forEach(el=>el.remove())
+ previous.querySelectorAll('[id]').forEach(el=>el.removeAttribute('id'))
+ const saved='<div class="turn">'+line+sticker.replace('pose ','pose oldpose ')+previous.innerHTML+'</div>'
+ const history=log.join('')
+ threads.set(c,[...log,saved].slice(-18))
+ host.innerHTML='<div class="day">Сегодня</div>'+history+'<div class="turn" id="latest">'+line+live+bubble+extra+(back?'<div class="stack last">'+btn('В меню','home()')+'</div>':'')+'</div>'
+ const current=$('latest')
+ function align(){
+ if(!current.isConnected)return
+ host.scrollTop=Math.min(host.scrollHeight-host.clientHeight,Math.max(0,host.scrollTop+current.getBoundingClientRect().top-host.getBoundingClientRect().top-10))
+ }
+ align();requestAnimationFrame(align)
+}
+function chatOwl(){
+ const f=$('latest').querySelector('button.pose')
+ if(!f)return
+ tapCount=(tapCount+1)%3
+ f.className='pose '+['wave','yay','read'][tapCount]
+ const text=$('latest').querySelector('.bubble')
+ text.innerHTML=['<strong>Я на связи!</strong><p>Попробуйте спросить «Что сдать?» или «Когда ярмарка?».</p>','<strong>Ух ты, привет!</strong><p>Рад вас видеть! Чем займёмся сегодня?</p>','<strong>Сверим планы?</strong><p>В «Моих поручениях» собраны задания и сроки для '+c+' класса.</p>'][tapCount]+timeMark()
+}
+function home(headerOnly=false){
+ tapCount=0
+ $('head').innerHTML='<div class="row"><div class="avatar"></div><div><strong>Совёнок-помощник</strong><small>бот · деморежим</small></div></div>'+sel(cls.map(x=>x+' класс'),cls.indexOf(c),'pendingLine="";c=cls[this.value];home()','Выбрать класс')
+ if(headerOnly)return
+ let todo=mine().filter(t=>status(t,c)!==1).sort((a,b)=>a.date.localeCompare(b.date))
+ let first=todo[0],n=todo.length
+ let text=rem[c]?'<strong>Напоминание для '+c+'</strong><p>'+E(rem[c])+'</p>':'<strong>Добрый день!</strong><p>'+(first?'У '+c+' в работе — '+n+' '+(n===1?'поручение':n<5?'поручения':'поручений')+'. Ближайшее — '+E(first.name)+'. Срок — '+date(first)+'.':'Все поручения для '+c+' выполнены!')+'</p>'
+ const buttons='<div class="grid">'+(mine().includes(mainJob)&&status(mainJob,c)!==1?btn('Открыть фотопроект','photoCard()','full'):'')+btn('Мои поручения · '+n,'jobs()','full')+btn('Новая заявка','composeTicket()')+btn('Мои заявки','myTickets()')+btn('База знаний','kbChat()')+btn('Справочник','contacts()')+btn('Открыть веб-кабинет','screenOpen(1)','full')+btn('Ещё действия','moreChat()','full')+'</div>'
+ show(text,buttons,false,rem[c]?'alert':n?'wave':'yay',!!n&&!rem[c])
+}
+function moreChat(){
+ show('<strong>Чем ещё помочь?</strong>','<div class="grid">'+[['Отправить фото','photos()'],['Календарь','calendar()'],['Объявления','board()'],['Памятки','guides()'],['Написать','composeTicket(0,true)'],['Родителям','template()']].map(([l,f])=>btn(l,f)).join('')+'</div>',true,'wave')
+}
+function photoCard(){
+ let a=mainJob.a[c]
+ show('<strong>'+E(mainJob.name)+'</strong><p>'+E(mainJob.desc)+'</p><p>Срок — '+date(mainJob)+'.</p>'+(a?.s===1?'<p>Материалы от '+c+' приняты.</p>':a?.msg?'<p>'+E(a.msg)+'</p>':''),'<div class="stack">'+(a?.s===1?btn('Открыть сводку','screenOpen(0)'):btn('Открыть Яндекс Форму · демо','formDemo()'))+btn('Задать вопрос','composeTicket(5)')+'</div>',true,a?.s===1?'yay':'alert')
+}
+function kbChat(){
+ show('<strong>Копилка опыта школы</strong><p>Выберите тему или напишите, что ищете. Например, «Где вставить HTML?» или «ЭЦП».</p>','<div class="stack">'+articles.slice(0,6).map((a,i)=>btn(E(a.title),'noteChat('+i+')')).join('')+btn('Все заметки','openSearch(\'\')')+btn('Добавить заметку','openSearch(\'\');editArticle(-1)')+'</div>')
+}
+function noteChat(i){
+ let a=articles[i]
+ show('<strong>'+E(a.title)+'</strong><p>'+E(a.body.split('\n\n')[0].slice(0,320))+'</p>','<div class="stack">'+btn('Открыть заметку','openSearch(\'\');readArticle('+i+')')+btn(a.star?'Убрать из избранного':'В избранное','toggleChatStar('+i+',this)')+btn('Дополнить','openSearch(\'\');editArticle('+i+')')+btn('Добавить свою заметку','openSearch(\'\');editArticle(-1)')+'</div>')
+}
+function toggleChatStar(i,el){articles[i].star=!articles[i].star;el.textContent=articles[i].star?'Убрать из избранного':'В избранное';toast(articles[i].star?'Добавлено в избранное':'Убрано из избранного')}
+function startQuick(q){
+ let room=q.match(/(?:каб\S*\s*|№\s*)(\d{2,4})/i)?.[1]||''
+ quickIssue={q,room,owner:c}
+ show('<strong>Заявка на ремонт</strong><p>'+(room?'Кабинет '+room+'. ':'')+'Передать описание проблемы администратору-технику?</p>','<div class="grid">'+btn('Отправить','sendQuick()')+btn('Изменить','adjustQuick()')+'</div>',true,'think')
+}
+function adjustQuick(){composeTicket();$('subjectLine').value='Техническая помощь';$('room').value=quickIssue.room;$('bodyLine').value=quickIssue.q}
+function sendQuick(){
+ if(!quickIssue||quickIssue.owner!==c)return home()
+ const {q,room}=quickIssue
+ quickIssue=null;pendingLine='Отправить'
+ let a=makeTicket(c,0,'Техническая помощь',q,room,0,'2027-01-15')
+ tab=3;group=0;render()
+ show('<strong>Заявка № '+a.id+' зарегистрирована</strong><p>Сообщение передано технику в деморежиме.</p>','<div class="stack">'+btn('Ответить за техника','manage('+a.id+',true)')+btn('Мои заявки','myTickets()')+'</div>',true,'yay')
+}
+function ask(q){
+ q=q.trim();if(!q)return
+ pendingLine=q
+ if(/спасибо|благодар/i.test(q))return show('<strong>Всегда пожалуйста!</strong><p>Если понадоблюсь, я здесь.</p>','',true,'yay')
+ if(/нет изображ|не работа|сломал|доск[аеуи]|проектор|принтер/i.test(q))return startQuick(q)
+ if(/привет|здравств|добр(ый|ое)|меню/i.test(q))return home()
+ if(/база знаний|копилка|заметк/i.test(q))return kbChat()
+ let term=/эцп|подпис[ьи]|росказн|доверенн/i.test(q)?'ЭЦП':/html|госвеб/i.test(q)?'HTML':q
+ let i=articles.findIndex(a=>matchesNote(a,term))
+ if(i>=0&&(term!==q||/^(html|эцп)$/i.test(q)||q.length>5&&!/поруч|заяв|сдать|фото|кален|когда|почт|памят|родит/i.test(q)))return noteChat(i)
+ if(/фот|дошло|загрузил/i.test(q)&&mainJob.who.includes(c))return photoCard()
+ if(/сегодня|планы/i.test(q))return jobs()
+ if(/заяв|почт|письм|контакт|фот|кален|когда|мероприят|сдать|поруч|зада|срок|родит|объяв|памят/i.test(q))return classicAsk(q)
+ show('<strong>Уточните, пожалуйста</strong><p>В демоверсии попробуйте «Что сдать?», «Где вставить HTML?» или «В кабинете 306 не работает доска».</p>','',true,'think')
+}
+function techResponse(id,ok){
+ let a=ticket(id)
+ if(!a||a.owner!==c||a.stage!==3)return myTickets()
+ pendingLine=ok?'Всё работает':'Нужна помощь'
+ const msg=ok?'Работа подтверждена':'Нужна повторная проверка'
+ if(!ok){a.stage=1;a.confirmed=false}else a.confirmed=true
+ a.log.push(msg)
+ mailbox.unshift({id,to:a.dest.address,from:'bot@school18.example',subject:msg+' · № '+id,body:msg+' · '+a.owner+' класс'})
+ render()
+ show(ok?'Спасибо за подтверждение! Заявка № '+id+' закрыта.':'Передал технику просьбу проверить ещё раз. Заявка № '+id+' снова в работе.','<div class="stack">'+btn('Мои заявки','myTickets()')+'</div>',true,ok?'yay':'alert')
+}
+function jobs(arr=mine()){show('<strong>Поручения · '+c+'</strong>','<div class="stack">'+(arr.map(t=>btn(E(t.name)+'<small>'+date(t)+'</small>'+badge(status(t,c)),t===mainJob?'photoCard()':'reply('+tasks.indexOf(t)+')','item')).join('')||'Поручений пока нет')+'</div>')}
 function photos(){let a=mine().filter(t=>!t.type);a.length===1?reply(tasks.indexOf(a[0])):jobs(a)}
-function calendar(){show('<strong>Календарь · '+c+'</strong>'+mine().sort((a,b)=>a.date.localeCompare(b.date)).map(t=>'<p><b>'+date(t)+'</b><br>'+E(t.name)+'</p>').join('')+'<p><b>23 декабря, 14:00</b><br>Школьная ярмарка</p>')}
+function calendar(){show('<strong>Календарь · '+c+'</strong>'+mine().sort((a,b)=>a.date.localeCompare(b.date)).map(t=>'<p><b>'+date(t)+'</b><br>'+E(t.name)+'</p>').join('')+'<p><b>19 января, 14:00</b><br>Школьная ярмарка</p>')}
 function board(){show('<strong>Объявления</strong>'+news.map(n=>'<p>'+E(n)+'</p>').join(''))}
 function guides(){show('<strong>Памятки</strong><p><b>Фото для школьной галереи</b></p>Выберите чёткие кадры без личных данных в кадре. Укажите класс, событие и дату. Для макета используйте готовый пример.<p><b>Перед каникулами</b></p>Сообщите родителям даты отдыха и выхода на занятия. Напомните о безопасном маршруте домой.')}
-function template(){show('<strong>Сообщение родителям</strong>','<div class="stack"><input id="event" aria-label="Событие" value="родительское собрание"><input id="when" aria-label="Дата и место" value="22 декабря в 18:00, кабинет 306">'+btn('Составить текст','message()','green')+'</div>')}
+function template(){show('<strong>Сообщение родителям</strong>','<div class="stack paper"><input id="event" aria-label="Событие" value="родительское собрание"><input id="when" aria-label="Дата и место" value="18 января в 18:00, кабинет 306">'+btn('Составить текст','message()','green')+'</div>')}
 function message(){show('<strong>Текст для чата</strong>','<div class="stack"><textarea rows="6" id="txt">Уважаемые родители учеников '+c+' класса! Приглашаем вас на '+E($('event').value)+'. Встречаемся '+E($('when').value)+'. Пожалуйста, сообщите, сможете ли вы прийти.</textarea>'+btn('Скопировать','copyText()','green')+'</div>')}
 async function copyText(){try{await navigator.clipboard.writeText($('txt').value);toast('Скопировано')}catch{$('txt').select();toast('Текст выделен для копирования')}}
-function ask(q){if(/эцп|подпис[ьи]|росказн|доверенн/i.test(q))return openSearch('ЭЦП');if(/html|госвеб/i.test(q))return openSearch('HTML');if(/база знаний|копилка|заметк/i.test(q))return openSearch('');q=q.toLowerCase();if(/привет|здравств|добры[йе]|доброе утро/.test(q)){home();chatOwl()}else if(/спасибо|благодар/.test(q))show('<strong>Всегда пожалуйста!</strong><p>Если понадоблюсь, я здесь.</p>');else if(/новая заяв|сломал|не работа/.test(q))composeTicket();else if(/заяв/.test(q))myTickets();else if(/почт|письм|контакт/.test(q))contacts();else if(/фот/.test(q))photos();else if(/кален|когда|мероприят/.test(q))calendar();else if(/сдать|поруч|зада|срок/.test(q))jobs();else if(/родит/.test(q))template();else if(/объяв/.test(q))board();else if(/памят/.test(q))guides();else show('В макете я понимаю короткие команды. Попробуйте «Что сдать?», «Фото», «Календарь» или «Родителям».')}
+function classicAsk(q){if(/эцп|подпис[ьи]|росказн|доверенн/i.test(q))return openSearch('ЭЦП');if(/html|госвеб/i.test(q))return openSearch('HTML');if(/база знаний|копилка|заметк/i.test(q))return openSearch('');q=q.toLowerCase();if(/привет|здравств|добры[йе]|доброе утро/.test(q)){home();chatOwl()}else if(/спасибо|благодар/.test(q))show('<strong>Всегда пожалуйста!</strong><p>Если понадоблюсь, я здесь.</p>');else if(/новая заяв|сломал|не работа/.test(q))composeTicket();else if(/заяв/.test(q))myTickets();else if(/почт|письм|контакт/.test(q))contacts();else if(/фот/.test(q))photos();else if(/кален|когда|мероприят/.test(q))calendar();else if(/сдать|поруч|зада|срок/.test(q))jobs();else if(/родит/.test(q))template();else if(/объяв/.test(q))board();else if(/памят/.test(q))guides();else show('В макете я понимаю короткие команды. Попробуйте «Что сдать?», «Фото», «Календарь» или «Родителям».')}
 let pics=[]
 function reply(j){let t=tasks[j],a=t.a[c]||{};pics=a.pics||Array(a.n||0).fill('')
 show('<strong>'+E(t.name)+'</strong><p>'+E(t.desc)+'</p><p class="accent">До '+date(t)+'</p>'+(a.msg?'<p>Комментарий · '+E(a.msg)+'</p>':''),'<form class="stack" onsubmit="event.preventDefault();submitReply('+j+')">'+(!t.type?'<input type="file" aria-label="Фото" accept="image/*" multiple onchange="pics=Array.from(this.files,f=>URL.createObjectURL(f));countPics()">'+btn('Взять пример','sample(event)','','images')+'<small id="count"></small>':'')+(t.type===3?'':'<label>'+types[t.type]+'</label>'+(t.type===1?'<input required type="number" min="0" id="answer" value="'+E(a.v)+'">':'<textarea required id="answer" placeholder="Напишите ответ">'+E(a.v)+'</textarea>'))+'<button class="green">'+(t.type===3?'Ознакомлен(а)':'Отправить ответ')+'</button></form>');if(!t.type)countPics()}
 function countPics(){$('count').innerHTML='Выбрано фото — '+pics.length+(pics.length?preview(pics[0]):'')}
 function preview(u){return u?'<img class="thumb" src="'+u+'">':'<div style="overflow:hidden;border-radius:12px;margin-top:8px">'+scene.replace('class="friend"','class="owl"')+'<small>Демоиллюстрация</small></div>'}
 function sample(e){e.preventDefault();pics=[''];$('answer').value='Украсили окна бумажными снежинками к Новому году.';countPics()}
-function submitReply(j){let t=tasks[j],v=$('answer')?.value.trim()??'Ознакомлен(а)';if(!v||(!t.type&&!pics.length))return toast('Заполните ответ и добавьте фото или пример');t.a[c]={v,s:1,n:pics.length,pics};delete rem[c];checkAuto(j);selectTask(j);show('<strong>Ответ принят!</strong><p>'+c+' · '+E(t.name)+'</p>','<div class="stack">'+btn('Открыть сводку','side(true)','green')+'</div>')}
+function submitReply(j){let t=tasks[j],v=$('answer')?.value.trim()??'Ознакомлен(а)';if(!v||(!t.type&&!pics.length))return toast('Заполните ответ и добавьте фото или пример');t.a[c]={v,s:1,n:pics.length,pics};delete rem[c];checkAuto(j);selectTask(j);show('<strong>Ответ принят!</strong><p>'+c+' · '+E(t.name)+'</p>','<div class="stack">'+btn('Открыть сводку','side(true)','green')+'</div>',true,'yay')}
 function selectTask(j){k=j;tab=filter=0;render()}
 function original(){
 let t=T(),n=t.who.length,d=n-pending(t).length,p=Math.round(d/n*100)
@@ -121,19 +211,19 @@ const staff=['Администратор-техник','Завхоз','Заме�
 const cats=['Техника и оборудование','Освещение и отопление','Расписание','Школьное мероприятие','Организация питания','Материалы для публикации','Документы и справки','Административный вопрос','Консультация психолога','Социальная поддержка','Электронный журнал','MAX и Сферум'].map((name,i)=>({name,i}))
 const stages=['Отправлено','В работе','Нужно уточнить','Выполнено'],names=()=>staff.map(o=>o.name),pick=(list,i,id,fn='')=>sel(list,i,fn,id).replace('<select ','<select id="'+id+'" '),go=i=>{tab=i;render();side(true)},buttons=a=>'<div class="wraprow">'+a.join('')+'</div>'
 let tickets=[],mailbox=[],active=null,group=0,box=0,draft,route=0,plans=[],serial=44
-function makeTicket(owner,i,title,body,room,stage=0,due='2026-12-21',files=[],kind='Заявка'){
+function makeTicket(owner,i,title,body,room,stage=0,due='2027-01-15',files=[],kind='Заявка'){
 let dest={...staff[i]},a={id:++serial,owner,i,title,body,room,stage,due,files,dest,kind,log:['Передано в почту · '+dest.name]};if(stage)a.log.push(stages[stage]);tickets.unshift(a);
 mailbox.unshift({id:a.id,to:dest.address,from:'bot@school18.example',subject:kind+' № '+a.id+' · '+title,body:letter(a),files});return a}
 function letter(a){return 'Отправитель · '+a.owner+' класс'+(a.room?'\nКабинет · '+a.room:'')+'\nСрок · '+fmt(a.due)+'\n\n'+a.body}
 function fmt(v){return v.split('-').reverse().join('.')}
 makeTicket('5А',1,'Замена лампы','Не работает лампа у окна.','207',3)
-makeTicket('9В',0,'Настройка принтера','Документы остаются в очереди печати.','105',1,'2026-12-18')
+makeTicket('9В',0,'Настройка принтера','Документы остаются в очереди печати.','105',1,'2027-01-13')
 makeTicket('7Б',0,'Интерактивная доска','При включении нет изображения.','306')
-function stamp(a){let late=a.due<'2026-12-19'&&a.stage!==3;return '<span class="status '+(late||a.stage===2?'rev':a.stage===3?'ok':'')+'">'+(late?'Просрочено · ':'')+stages[a.stage]+'</span>'}
+function stamp(a){let late=a.due<'2027-01-14'&&a.stage!==3;return '<span class="status '+(late||a.stage===2?'rev':a.stage===3?'ok':'')+'">'+(late?'Просрочено · ':'')+stages[a.stage]+'</span>'}
 function ticket(id){return tickets.find(a=>a.id===id)}
 function contacts(){show('<strong>Кому написать?</strong><p>Выберите сотрудника. Контакты учебные.</p>','<div class="stack">'+staff.map((a,i)=>btn(E(a.name)+'<small>'+E(a.address)+'</small>','composeTicket('+i+')','item')).join('')+'</div>')}
 function composeTicket(i=-1,choose=false){
-let direct=i>=0;show('<strong>'+(direct?'Письмо сотруднику':'Новая заявка')+'</strong><p>Используйте вымышленные данные. Письмо останется в макете.</p>',`<form class="stack" onsubmit="event.preventDefault();previewLetter(${i})">${choose?'<label>Сотрудник'+pick(names(),0,'recipient','receiver(+this.value)')+'</label>':direct?'':'<label>Категория'+pick(cats.map(x=>x.name),0,'category','receiver()')+'</label>'}<div id="target" class="mailbody"></div><label>Тема<input id="subjectLine" maxlength="100" required placeholder="Например, не работает проектор"></label><label>Кабинет<input id="room" maxlength="20" placeholder="306"></label><label>Сообщение<textarea id="bodyLine" required></textarea></label><label>Желаемый срок<input id="dueDate" type="date" min="2026-12-19" value="2026-12-21" required></label><label>Вложения<input type="file" id="attach" multiple></label><button class="green">Проверить письмо</button></form>`);receiver(i)}
+let direct=i>=0;show('<strong>'+(direct?'Письмо сотруднику':'Новая заявка')+'</strong><p>Используйте вымышленные данные. Письмо останется в макете.</p>',`<form class="stack" onsubmit="event.preventDefault();previewLetter(${i})">${choose?'<label>Сотрудник'+pick(names(),0,'recipient','receiver(+this.value)')+'</label>':direct?'':'<label>Категория'+pick(cats.map(x=>x.name),0,'category','receiver()')+'</label>'}<div id="target" class="mailbody"></div><label>Тема<input id="subjectLine" maxlength="100" required placeholder="Например, не работает проектор"></label><label>Кабинет<input id="room" maxlength="20" placeholder="306"></label><label>Сообщение<textarea id="bodyLine" required></textarea></label><label>Желаемый срок<input id="dueDate" type="date" min="2027-01-14" value="2027-01-15" required></label><label>Вложения<input type="file" id="attach" multiple></label><button class="green">Проверить письмо</button></form>`);receiver(i)}
 function receiver(i=-1){let s=staff[i<0?cats[+$('category').value].i:i];$('target').innerHTML='Кому · '+E(s.name)+'<small>'+E(s.address)+'</small>'}
 function filesView(files=[]){return files.map(f=>'<a class="long" href="'+f.url+'" download="'+E(f.name)+'">'+E(f.name)+'</a>').join('<br>')}
 function previewLetter(i){if($("recipient"))i=+$("recipient").value;
@@ -144,15 +234,15 @@ function sendDemo(){let a=draft;active=makeTicket(a.owner,a.i,a.title,a.body,a.r
 function ticketRow(a,user=false){return btn('<span class="row">№ '+a.id+' · '+a.owner+stamp(a)+'</span><b>'+E(a.title)+'</b><small>'+E(a.dest.name)+' · до '+fmt(a.due)+'</small>',user?'userTicket('+a.id+')':'manage('+a.id+')','ticket')}
 function myTickets(){let aa=tickets.filter(x=>x.owner===c);show('<strong>Мои заявки и письма · '+c+'</strong>'+aa.map(x=>ticketRow(x,true)).join('')+(aa.length?'':'<p>Обращений пока нет.</p>'),'<div class="stack">'+btn('Новая заявка','composeTicket()','green')+'</div>')}
 function historyView(a){return '<div class="timeline">'+a.log.map(x=>'<p>'+E(x)+'</p>').join('')+'</div>'}
-function userTicket(id){let a=ticket(id);show('<strong>'+a.kind+' № '+id+'</strong><p>'+E(a.title)+'</p>'+stamp(a)+'<small>'+E(a.dest.name)+' · до '+fmt(a.due)+'</small>'+historyView(a),'<div class="stack">'+(a.stage===2?'<textarea id="addText" placeholder="Уточнение для исполнителя"></textarea>'+btn('Дополнить заявку','addInfo('+id+')','green'):'')+btn('Показать письмо исполнителю','openEmail('+mailbox.findIndex(m=>m.id===id&&!m.inbound)+')','soft','mail')+btn('Мои заявки','myTickets()')+'</div>')}
+function userTicket(id){let a=ticket(id);if(a.stage===3&&a.i===0&&!a.confirmed)return show('<strong>Заявка № '+id+' выполнена</strong><p>'+E(a.title)+'</p><p>Ответ техника</p>'+E(a.log.at(-1).split(' — ').slice(1).join(' — ')||'Работа завершена. Проверьте, пожалуйста.'),'<div class="grid">'+btn('Всё работает','techResponse('+id+',true)')+btn('Нужна помощь','techResponse('+id+',false)')+btn('Мои заявки','myTickets()','full')+'</div>',true,'yay');show('<strong>'+a.kind+' № '+id+'</strong><p>'+E(a.title)+'</p>'+stamp(a)+'<small>'+E(a.dest.name)+' · до '+fmt(a.due)+'</small>'+historyView(a),'<div class="stack">'+(a.stage===2?'<textarea id="addText" placeholder="Уточнение для исполнителя"></textarea>'+btn('Дополнить заявку','addInfo('+id+')','green'):'')+btn('Показать письмо исполнителю','openEmail('+mailbox.findIndex(m=>m.id===id&&!m.inbound)+')','soft','mail')+btn('Мои заявки','myTickets()')+'</div>',true,a.stage===3?'yay':a.stage===2?'alert':'read')}
 function addInfo(id){let a=ticket(id),v=$('addText').value.trim();if(!v)return toast('Введите уточнение');a.log.push('Уточнение · '+v);a.stage=1;mailbox.unshift({id,to:a.dest.address,from:'bot@school18.example',subject:'Уточнение № '+id+' · '+a.title,body:v});userTicket(id);render()}
 function stats(items){return '<div class="stats">'+items.map(([a,b])=>'<div><b>'+a+'</b>'+b+'</div>').join('')+'</div>'}
-function journal(){let late=a=>a.stage!==3&&a.due<'2026-12-19';return '<div class="between"><h2>Журнал заявок</h2>'+sel(['Все обращения',...stages,'Просрочено'],group,'group=+this.value;render()','Фильтр обращений')+'</div>'+stats([[tickets.length,'Всего'],[tickets.filter(x=>x.stage===3).length,'Закрыто'],[tickets.filter(late).length,'Просрочено']])+'<small>Откройте строку для смены статуса или переназначения.</small>'+(tickets.filter(a=>group===0||(group===5?late(a):a.stage===group-1)).map(a=>ticketRow(a)).join('')||'<p>Заявок нет</p>')+buttons([btn('Скачать журнал','exportTickets()','soft','download')])}
+function journal(){let late=a=>a.stage!==3&&a.due<'2027-01-14';return '<div class="between"><h2>Журнал заявок</h2>'+sel(['Все обращения',...stages,'Просрочено'],group,'group=+this.value;render()','Фильтр обращений')+'</div>'+stats([[tickets.length,'Всего'],[tickets.filter(x=>x.stage===3).length,'Закрыто'],[tickets.filter(late).length,'Просрочено']])+'<small>Откройте строку для смены статуса или переназначения.</small>'+(tickets.filter(a=>group===0||(group===5?late(a):a.stage===group-1)).map(a=>ticketRow(a)).join('')||'<p>Заявок нет</p>')+buttons([btn('Скачать журнал','exportTickets()','soft','download')])}
 function manage(id,via=false){let a=ticket(id);pop((via?'Ответ по почте':'Обращение')+' № '+id,'<b>'+E(a.title)+'</b><div class="mailbody">'+E(letter(a))+'</div>'+filesView(a.files)+historyView(a)+(via?'<small>От · '+E(a.dest.address)+'<br>Номер заявки и адрес совпадают. Имитация ответа.</small>':'<label>Исполнитель'+pick(names(),a.i,'worker')+'</label><label>Срок<input type="date" id="newDue" value="'+a.due+'"></label>')+'<label>Статус'+pick(stages,a.stage===0?1:a.stage,'nextStage')+'</label><textarea id="response" placeholder="Комментарий педагогу"></textarea>'+btn(via?'Отправить ответ в макете':'Сохранить и уведомить','changeTicket('+id+','+via+')','green')+(!via?btn('Ответить через почту','manage('+id+',true)','','mail'):''))}
 function changeTicket(id,via){let a=ticket(id),v=$('response').value.trim(),s=+$('nextStage').value;if((via||s===2)&&!v){$('response').placeholder='Укажите текст ответа';$('response').focus();return}
 if(!via){a.due=$('newDue').value||a.due;let j=+$('worker').value;if(j!==a.i){a.i=j;a.dest={...staff[j]};a.log.push('Переназначено · '+a.dest.name);mailbox.unshift({id,from:'bot@school18.example',to:a.dest.address,subject:'Переназначено № '+id+' · '+a.title,body:letter(a),files:a.files})}}
 if(via){mailbox.unshift({id,inbound:true,from:a.dest.address,to:'bot@school18.example',subject:'Ответ № '+id+' · '+a.title,body:v});box=1}
-a.stage=s;a.log.push((via?'Из почты · ':'')+stages[s]+(v?' — '+v:''));closePop();c=a.owner;home();userTicket(id);render();side(false);toast('Уведомление в боте · '+c)}
+a.confirmed=false;a.stage=s;a.log.push((via?'Из почты · ':'')+stages[s]+(v?' — '+v:''));closePop();c=a.owner;home(true);userTicket(id);render();side(false);toast('Уведомление в боте · '+c)}
 function mailView(){return '<div class="between"><h2>Служебная почта</h2><span class="demo">Mail.ru · макет</span></div><p class="cardinfo">bot@school18.example · Все адреса условные. Письма остаются в этой вкладке.</p>'+buttons(['Исходящие','Входящие'].map((l,i)=>btn(l,'box='+i+';render()',box===i?'green':'')))+(mailbox.map((m,i)=>!!m.inbound===!!box?btn('<small>'+(box?'От · '+E(m.from):'Кому · '+E(m.to))+'</small><b>'+E(m.subject)+'</b><small>'+E(m.body.slice(0,68))+'…</small>','openEmail('+i+')','ticket'):'').join('')||'<p>Ответов пока нет. Откройте исходящую заявку и ответьте за исполнителя.</p>')}
 function openEmail(i){let m=mailbox[i];pop('Письмо · макет','<small>От · '+E(m.from)+'<br>Кому · '+E(m.to)+'</small><b class="long">'+E(m.subject)+'</b><div class="mailbody">'+E(m.body)+'</div>'+filesView(m.files)+(m.sheet?btn('Скачать '+E(m.sheet.name),'sheetDownload(mailbox['+i+'].sheet)','soft','download'):'')+(m.id?(!m.inbound&&m.to===ticket(m.id).dest.address?btn('Ответить за исполнителя','manage('+m.id+',true)','green','mail'):'')+btn('Карточка заявки','manage('+m.id+')'):''))}
 function directory(){return '<h2>Сотрудники и категории</h2><p class="cardinfo">Изменения применяются к новым обращениям. В макете используйте вымышленные адреса.</p>'+buttons([btn('Добавить сотрудника','editStaff(-1)','soft','plus'),btn('Настроить категории','routes()','','wrench')])+staff.map((a,i)=>btn('<b>'+E(a.name)+'</b>'+E(a.address)+'<small>'+E(cats.filter(x=>x.i===i).map(x=>x.name).join(', ')||'Прямая связь')+'</small>','editStaff('+i+')','ticket')).join('')}
@@ -175,9 +265,9 @@ function checkAuto(j){for(let a of plans)if(a.p===5&&a.t===tasks[j]&&!a.done&&!p
 function deliverPlan(i){deliver({...plans[i]});go(4)}
 plans.push({title:'Открытые поручения',type:1,p:1,time:'08:00',dest:staff[3]},{title:'Журнал заявок',type:0,p:4,time:'15:00',dest:staff[7]})
 function render(){original();if(tab>2){let nav=$('admin').querySelector('nav');while(nav.nextSibling)nav.nextSibling.remove();nav.insertAdjacentHTML('afterend',[journal,mailView,directory,reports][tab-3]())}else if(tab===0){$('admin').querySelector('.foot').insertAdjacentHTML('beforeend',btn('На почту','planForm()','soft','mail'))}}
-function tour(){pop('Совёнок-помощник','<p>Здесь можно примерить роли педагога, исполнителя и администратора. Используйте только вымышленные сведения.</p>'+btn('Отправить фото в веб-кабинете','closePop();c=cls[2];screenOpen(1)','soft','camera')+btn('Попробовать базу знаний','closePop();screenOpen(2)','soft','book-open')+'<small>Найдите HTML, откройте заметку или добавьте свою. В разделе «Передача дел» можно скачать тексты инструкций.</small>'+btn('1. Ответить на заявку № 47','tryDemo(1)','green','wrench')+'<small>Выберите статус «Выполнено», напишите ответ и посмотрите, как он появится у педагога.</small>'+btn('2. Отправить фото за 7Б','tryDemo(2)','soft','camera')+'<small>Нажмите «Взять пример», затем «Отправить ответ». Сводка обновится автоматически.</small>'+btn('3. Проверить отправку отчёта','tryDemo(3)','soft','mail')+'<small>В расписании нажмите «Проверить отправку». Откройте письмо в исходящих и скачайте таблицу.</small><p>Письма и сообщения остаются в макете. Обновление страницы сбрасывает изменения.</p>')}
+function tour(){pop('Совёнок-помощник','<p>Здесь можно примерить роли педагога, исполнителя и администратора. Используйте только вымышленные сведения.</p>'+btn('Отправить фото в веб-кабинете','closePop();c=cls[2];screenOpen(1)','soft','camera')+btn('Попробовать базу знаний','closePop();screenOpen(2)','soft','book-open')+btn('Чат с Совёнком','closePop();screenOpen(3)','soft','message-square-text')+'<small>В чате напишите «ЭЦП», «Не работает доска в кабинете 306» или «Спасибо».</small><small>Найдите HTML, откройте заметку или добавьте свою. В разделе «Передача дел» можно скачать тексты инструкций.</small>'+btn('1. Ответить на заявку № 47','tryDemo(1)','green','wrench')+'<small>Выберите статус «Выполнено», напишите ответ и посмотрите, как он появится у педагога.</small>'+btn('2. Отправить фото за 7Б','tryDemo(2)','soft','camera')+'<small>Нажмите «Взять пример», затем «Отправить ответ». Сводка обновится автоматически.</small>'+btn('3. Проверить отправку отчёта','tryDemo(3)','soft','mail')+'<small>В расписании нажмите «Проверить отправку». Откройте письмо в исходящих и скачайте таблицу.</small><p>Письма и сообщения остаются в макете. Обновление страницы сбрасывает изменения.</p>')}
 function tryDemo(n){closePop();screenOpen(3);if(n===1){go(3);manage(47,true)}else if(n===2){let i=tasks.findIndex(t=>t.name==='Фотопроект «Поймай момент!»');selectTask(i);switchBot('7Б');reply(i)}else go(6)}
-tab=3;home();render()
+tab=3;render()
 
 </script>
 <style>
@@ -282,7 +372,7 @@ function formDemo(){
 function examplePhotos(){if(!$('signature').value.trim())$('signature').value='На зимней прогулке заметили узоры на снегу.';$('examples').innerHTML='<span style="width:100%">Снимки добавлены · 3 шт.</span>'+preview('').repeat(3)}
 function finishForm(){
  let v=$('signature').value.trim();if(!v||!$('examples').innerHTML)return toast('Выберите пример и укажите подпись')
- mainJob.a[c]={v,n:3,s:1};delete rem[c];statusGroup=-1;checkAuto(tasks.indexOf(mainJob));closePop();screenOpen(0);toast('Ответ '+c+' принят в макете')
+ mainJob.a[c]={v,n:3,s:1};delete rem[c];statusGroup=-1;checkAuto(tasks.indexOf(mainJob));closePop();if(view===3){pendingLine='Фотографии и подпись отправлены';render();show('<strong>Материалы приняты!</strong><p>Спасибо, '+c+'! В макете проверка прошла сразу. Напоминаний по этому поручению больше не будет.</p>','<div class="stack">'+btn('Оставшиеся поручения','jobs(mine().filter(t=>status(t,c)!==1))')+btn('Открыть сводку','screenOpen(0)')+'</div>',true,'yay');return}screenOpen(0);toast('Ответ '+c+' принят в макете')
 }
 const subjects=['Официальный сайт','Электронная подпись','Школьная редакция','MAX и заявки','Другое']
 let articles=[
@@ -323,8 +413,73 @@ function keepArticle(i){
  closePop();clearSearch();readArticle(i<0?0:i)
 }
 function openSearch(s){query=s;topic='';pack=starOnly=false;screenOpen(2)}
-screenOpen(0)
+$('menu').innerHTML=I('layout-grid')+' Меню'
+$('chat').setAttribute('role','log')
+$('chat').setAttribute('aria-label','Переписка с Совёнком')
+document.querySelector('.compose input').placeholder='Сообщение'
+function chatRoute(){const direct=location.hash==='#chat';screenOpen(direct?3:0);if(direct)requestAnimationFrame(()=>document.querySelector('.bot').scrollIntoView({block:'center'}))}
+window.addEventListener('hashchange',chatRoute)
+chatRoute()
 </script>
+<style>
+main{align-items:start}
+.panel.bot{--blue:#0979f8;--g:#0874d7;color:#172131;position:sticky;top:10px;height:clamp(660px,88dvh,835px);border-radius:20px;box-shadow:0 6px 24px #1842590b}
+.bot .bothead{padding:10px 12px;min-height:64px;background:white}
+.bothead .avatar{width:42px;height:42px;flex-shrink:0}
+.bothead .row{gap:9px}
+.bothead strong{font-size:clamp(14px,1.22vw,17px)}
+.bothead small{font-size:12px;color:#79838e}
+.bothead select{font-size:13px;border:0;background:#f2f6fc;color:#254868;padding:8px 26px 8px 10px}
+.bothead .select svg{right:6px;width:15px}
+.bot .chat{background-color:#a4d6ef;background-image:url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOTAiIGhlaWdodD0iMTkwIiBmaWxsPSJub25lIiBzdHJva2U9IiMzODZiOWEiIHN0cm9rZS1vcGFjaXR5PSIuMDkiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMiA1TDIyIDIgMTUgMjIgMTEgMTMgMiA1IE0xMSAxM0wyMiAyIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg2IDEyKSByb3RhdGUoLTQyIDEyIDEyKSIvPjxwYXRoIGQ9Ik0zIDhIN0w5IDVIMTVMMTcgOEgyMVYyMEgzWiBNMTYgMTRhNCA0IDAgMSAxLTggMCA0IDQgMCAxIDEgOCAwIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSg1MiAxMikgcm90YXRlKC0xIDEyIDEyKSIvPjxwYXRoIGQ9Ik0xMiAyMUMtOCA5IDYgMCAxMiA3QzE4IDAgMzIgOSAxMiAyMVoiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDk4IDEyKSByb3RhdGUoNDAgMTIgMTIpIi8+PHBhdGggZD0iTTEyIDJMMTUgOUwyMiAxMCAxNyAxNSAxOCAyMiAxMiAxOCA2IDIyIDcgMTUgMiAxMCA5IDlaIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxNDQgMTIpIHJvdGF0ZSgtMyAxMiAxMikiLz48cGF0aCBkPSJNMyAxOUw1IDEzIDE2IDIgMjEgNyAxMCAxOFogTTUgMTNMMTAgMTggTTEzIDVMMTggMTAiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDIwIDU5KSByb3RhdGUoMzggMTIgMTIpIi8+PHBhdGggZD0iTTIgNVE4IDMgMTIgN1ExNiAzIDIyIDVWMjBRMTYgMTggMTIgMjJROCAxOCAyIDIwWiBNMTIgN1YyMiIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNjYgNTkpIHJvdGF0ZSgtNSAxMiAxMikiLz48cGF0aCBkPSJNMiA1TDIyIDIgMTUgMjIgMTEgMTMgMiA1IE0xMSAxM0wyMiAyIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxMTIgNTkpIHJvdGF0ZSgzNiAxMiAxMikiLz48cGF0aCBkPSJNMyA4SDdMOSA1SDE1TDE3IDhIMjFWMjBIM1ogTTE2IDE0YTQgNCAwIDEgMS04IDAgNCA0IDAgMSAxIDggMCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTU4IDU5KSByb3RhdGUoLTcgMTIgMTIpIi8+PHBhdGggZD0iTTEyIDIxQy04IDkgNiAwIDEyIDdDMTggMCAzMiA5IDEyIDIxWiIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNiAxMDYpIHJvdGF0ZSgzNCAxMiAxMikiLz48cGF0aCBkPSJNMTIgMkwxNSA5TDIyIDEwIDE3IDE1IDE4IDIyIDEyIDE4IDYgMjIgNyAxNSAyIDEwIDkgOVoiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDUyIDEwNikgcm90YXRlKC05IDEyIDEyKSIvPjxwYXRoIGQ9Ik0zIDE5TDUgMTMgMTYgMiAyMSA3IDEwIDE4WiBNNSAxM0wxMCAxOCBNMTMgNUwxOCAxMCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOTggMTA2KSByb3RhdGUoMzIgMTIgMTIpIi8+PHBhdGggZD0iTTIgNVE4IDMgMTIgN1ExNiAzIDIyIDVWMjBRMTYgMTggMTIgMjJROCAxOCAyIDIwWiBNMTIgN1YyMiIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTQ0IDEwNikgcm90YXRlKC0xMSAxMiAxMikiLz48cGF0aCBkPSJNMiA1TDIyIDIgMTUgMjIgMTEgMTMgMiA1IE0xMSAxM0wyMiAyIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyMCAxNTMpIHJvdGF0ZSgzMCAxMiAxMikiLz48cGF0aCBkPSJNMyA4SDdMOSA1SDE1TDE3IDhIMjFWMjBIM1ogTTE2IDE0YTQgNCAwIDEgMS04IDAgNCA0IDAgMSAxIDggMCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNjYgMTUzKSByb3RhdGUoLTEzIDEyIDEyKSIvPjxwYXRoIGQ9Ik0xMiAyMUMtOCA5IDYgMCAxMiA3QzE4IDAgMzIgOSAxMiAyMVoiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDExMiAxNTMpIHJvdGF0ZSgyOCAxMiAxMikiLz48cGF0aCBkPSJNMTIgMkwxNSA5TDIyIDEwIDE3IDE1IDE4IDIyIDEyIDE4IDYgMjIgNyAxNSAyIDEwIDkgOVoiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDE1OCAxNTMpIHJvdGF0ZSgtMTUgMTIgMTIpIi8+PC9zdmc+"),linear-gradient(155deg,#97c1f7,#9acbf6 53%,#a7dce9);background-size:190px 190px,100% 100%;padding:12px 10px 18px;max-height:none;min-height:0;scrollbar-width:thin;scrollbar-color:#5786ad66 transparent;overflow-anchor:none}
+.chat .day{color:#fff;background:#38638488;padding:3px 11px;font-size:12px;margin:0 auto 12px}
+.turn{display:flow-root;margin-top:8px}
+.chat .bubble,.chat .outgoing{font-size:15px;line-height:1.35;max-width:92%;width:fit-content;padding:10px 12px;border-radius:17px 17px 17px 5px;background:#fff;box-shadow:0 1px 2px #12528921;display:flow-root;overflow-wrap:anywhere;white-space:pre-line}
+.chat .outgoing{background:#e3f7ff;margin:8px 0 7px auto;border-radius:17px 17px 5px 17px}
+.chat .bubble strong{font-weight:600;font-size:16px}
+.chat .bubble p{margin:8px 0 0}
+.chat time{float:right;font-size:11px;color:#74818e;margin:6px -2px -3px 10px}
+.outgoing time{color:#397fae}
+.chat .grid,.chat .stack{margin:4px 0 0;width:92%;gap:3px;grid-template-columns:minmax(0,1fr)}
+.chat .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.chat .grid .full{grid-column:1/-1}
+.chat :is(.grid,.stack) button{padding:10px 6px;min-height:41px;justify-content:center;text-align:center;background:#2c629edb;color:#fff;border:0;border-radius:8px;font-size:14px;line-height:1.3}
+.chat :is(.grid,.stack) button:hover{background:#1b5794}
+.chat :is(.grid,.stack) button :is(svg,small){color:#fff}
+.chat .stack button.item{display:block;text-align:left;padding:11px}
+.chat .stack button.item small{margin:4px 0;font-size:12px}
+.chat :is(form.stack,.paper){padding:12px;width:100%;border-radius:15px;background:#fffffff5;gap:8px}
+.chat .stack input,.chat .stack textarea{width:100%;min-width:0;font-size:14px}
+.chat .stack>*{min-width:0;overflow-wrap:anywhere}
+.chat .notice{background:#fff7d9;color:#69490c}
+.chat .stack.last{margin-top:3px}
+.chat .pose{border:0;display:block;width:106px;height:106px;background:var(--mascot) 0 center/auto 100% no-repeat;margin:4px 0 6px 5px;position:relative;padding:0;cursor:default}
+.chat .pose.read{background-position:50% center}
+.chat .pose.yay{background-position:100% center}
+.chat .pose.alert{background-position:50% center;transform:rotate(-7deg)}
+.chat .pose.think{transform:rotate(8deg)}
+.chat button.pose{cursor:pointer}
+.chat .pose:after{position:absolute;right:-10px;top:6px;font-size:25px;font-weight:700;line-height:34px;text-align:center;border-radius:50%;width:34px}
+.chat .pose.alert:after{content:"!";background:#ffd667;color:#633f00}
+.chat .pose.think:after{content:"?";background:#fff;color:#2457a0}
+.chat .pose.yay:after{content:"♥";color:#ec4464;font-size:32px;text-shadow:0 1px 2px white}
+.chat .pose.read:after{content:"✦";color:#fff2a1;text-shadow:0 1px 2px #ca8204}
+.chat .oldpose{pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+.chat .pose:not(.oldpose){animation:hello .65s ease-out,breath 5s 1s ease-in-out infinite}
+.chat .pose.yay:not(.oldpose){animation:jump .68s ease-out}
+.chat .pose.alert:not(.oldpose){animation:hello .65s ease-out}
+.chat .pose.think:not(.oldpose){animation:hello .7s ease-out}
+}
+.bot .compose{padding:10px 9px;background:#fff;gap:4px}
+.bot .compose input{font-size:16px;padding:8px;min-width:0}
+.bot .compose #menu{background:#0878f8;color:white;border:0;padding:10px;gap:5px;font-size:13px;border-radius:22px}
+.bot .compose #send{background:#0878f8;border:0}
+#chat .stack .status{color:#183e39;background:#edfaf1}
+#chat .stack .rev{background:#fff2ce;color:#764200}
+@media(max-width:890px){.panel.bot{position:relative;top:0;width:100%;max-width:510px;margin:auto;height:clamp(530px,87dvh,820px)}body.legacy main{margin-top:10px}.bothead strong{font-size:16px}}
+@media(max-width:410px){.bothead strong{font-size:14px}.bothead .avatar{width:36px;height:36px}.bot .bothead{padding:9px;gap:3px}.bothead .row{gap:6px}.bothead select{font-size:12px}.chat .grid,.chat .stack,.chat .bubble{width:96%;max-width:96%}.chat .bubble{width:fit-content}.chat .pose{width:90px;height:90px}}
+</style>
 <script type="text/plain" id="licenses">Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik) Rubik-Italic[wght].ttf: Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
